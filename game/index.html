@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyward Isles — a tiny flight game</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b1e33;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#eaf4ff}
+  #gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .hud{position:absolute;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+  #topbar{top:14px;left:0;right:0;display:flex;justify-content:center}
+  #headingTape{background:rgba(8,25,45,.55);border:1px solid rgba(160,210,255,.35);border-radius:10px;padding:4px 14px;font-size:15px;letter-spacing:2px;font-variant-numeric:tabular-nums}
+  #headingTape b{color:#ffd76a;font-size:18px}
+  #leftGauges{left:18px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:10px}
+  .gauge{background:rgba(8,25,45,.55);border:1px solid rgba(160,210,255,.35);border-radius:12px;padding:8px 14px;min-width:118px}
+  .gauge .lab{font-size:10px;letter-spacing:2px;color:#9fc6e8}
+  .gauge .val{font-size:27px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.05}
+  .gauge .unit{font-size:12px;color:#9fc6e8;font-weight:400}
+  #rightGauges{right:18px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:10px;align-items:flex-end}
+  #throttleWrap{width:132px}
+  #throttleBar{height:9px;background:rgba(255,255,255,.18);border-radius:5px;margin-top:6px;overflow:hidden}
+  #throttleFill{height:100%;width:60%;background:linear-gradient(90deg,#57d977,#ffd76a,#ff7a59);border-radius:5px}
+  #scoreBox{top:16px;right:18px;text-align:right;background:rgba(8,25,45,.55);border:1px solid rgba(160,210,255,.35);border-radius:12px;padding:8px 14px}
+  #scoreBox .big{font-size:24px;font-weight:700;color:#ffd76a;font-variant-numeric:tabular-nums}
+  #scoreBox .lab{font-size:10px;letter-spacing:2px;color:#9fc6e8}
+  #minimap{position:absolute;right:18px;bottom:18px;width:168px;height:168px;border-radius:50%;border:2px solid rgba(160,210,255,.45);background:rgba(8,25,45,.5);pointer-events:none}
+  #attitude{position:absolute;left:18px;bottom:18px;width:118px;height:118px;border-radius:50%;border:2px solid rgba(160,210,255,.45);pointer-events:none}
+  #ringArrow{position:absolute;left:50%;top:16%;transform:translateX(-50%);font-size:15px;background:rgba(8,25,45,.5);padding:5px 14px;border-radius:999px;border:1px solid rgba(255,215,106,.5);color:#ffe9a8}
+  #msg{position:absolute;left:50%;top:62%;transform:translateX(-50%);font-size:30px;font-weight:800;color:#ffd76a;opacity:0;transition:opacity .25s;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+  #stall{position:absolute;left:50%;top:30%;transform:translateX(-50%);font-size:22px;font-weight:800;color:#ff6b5e;display:none;animation:blink .5s steps(2) infinite}
+  @keyframes blink{50%{opacity:.25}}
+  .panel{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 38%,rgba(10,35,65,.12),rgba(5,18,38,.62) 78%);text-align:center;z-index:5}
+  .panel h1{font-size:74px;margin:0;letter-spacing:6px;font-weight:900;background:linear-gradient(180deg,#fff7dd,#ffd76a 55%,#ff9d5c);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 8px rgba(0,0,0,.45))}
+  .panel h2{font-size:44px;margin:0 0 6px;color:#ffd76a}
+  .panel p{max-width:620px;line-height:1.55;color:#d8ecff;font-size:16px;margin:10px 20px}
+  .btn{pointer-events:auto;cursor:pointer;background:linear-gradient(180deg,#ffb84d,#ff8a3d);color:#3a1c00;border:none;font-size:21px;font-weight:800;padding:14px 46px;border-radius:999px;box-shadow:0 6px 22px rgba(255,150,60,.45);margin-top:14px}
+  .btn:hover{filter:brightness(1.08)}
+  .keys{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-top:18px;font-size:13px;color:#bcd9f5}
+  .keys b{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);border-bottom-width:3px;border-radius:6px;padding:1px 8px;color:#fff;font-weight:700}
+  #cockpitFrame{position:absolute;inset:0;pointer-events:none;display:none;z-index:3}
+  #hint{bottom:14px;left:50%;transform:translateX(-50%);font-size:13px;color:#cfe7ff;background:rgba(8,25,45,.45);padding:5px 16px;border-radius:999px}
+  .hidden{display:none!important}
+  body.menuMode .hud,body.menuMode #minimap,body.menuMode #attitude{display:none!important}
+</style>
+</head>
+<body class="menuMode">
+<canvas id="gl"></canvas>
+
+<div class="hud" id="topbar"><div id="headingTape"></div></div>
+<div class="hud" id="leftGauges">
+  <div class="gauge"><div class="lab">AIRSPEED</div><div class="val"><span id="spd">0</span> <span class="unit">kt</span></div></div>
+  <div class="gauge"><div class="lab">ALTITUDE</div><div class="val"><span id="alt">0</span> <span class="unit">ft</span></div></div>
+  <div class="gauge"><div class="lab">VERT SPEED</div><div class="val"><span id="vs">0</span> <span class="unit">fpm</span></div></div>
+</div>
+<div class="hud" id="rightGauges">
+  <div class="gauge" id="throttleWrap"><div class="lab">THROTTLE</div><div class="val"><span id="thr">60</span><span class="unit"> %</span></div><div id="throttleBar"><div id="throttleFill"></div></div></div>
+  <div class="gauge"><div class="lab">G-FORCE</div><div class="val"><span id="gforce">1.0</span><span class="unit"> g</span></div></div>
+</div>
+<div class="hud" id="scoreBox"><div class="lab">RING COURSE</div><div class="big"><span id="rings">0</span>/12</div><div class="lab">TIME <span id="time">0:00.0</span> · SCORE <span id="score">0</span></div></div>
+<div class="hud" id="ringArrow">◎ next ring 0 m</div>
+<div id="stall">⚠ STALL — nose down!</div>
+<div id="msg"></div>
+<canvas id="attitude" width="236" height="236"></canvas>
+<canvas id="minimap" width="336" height="336"></canvas>
+<svg id="cockpitFrame" viewBox="0 0 1280 720" preserveAspectRatio="none">
+  <path d="M0,720 L0,470 Q300,545 470,585 L810,585 Q980,545 1280,470 L1280,720 Z" fill="#17222e"/>
+  <path d="M0,720 L0,470 Q300,545 470,585 L810,585 Q980,545 1280,470 L1280,720" fill="none" stroke="#3d5a76" stroke-width="5"/>
+  <rect x="430" y="600" width="420" height="105" rx="16" fill="#0d1622" stroke="#3d5a76" stroke-width="3"/>
+  <g id="cockpitDials"></g>
+  <path d="M150,0 L215,0 L285,470 L215,470 Z" fill="#17222e" opacity="0.92"/>
+  <path d="M1130,0 L1065,0 L995,470 L1065,470 Z" fill="#17222e" opacity="0.92"/>
+</svg>
+<div class="hud" id="hint">Mouse steer · <b>W/S</b> throttle · <b>A/D</b> roll · <b>C</b> camera · <b>R</b> reset · <b>P</b> pause</div>
+
+<div class="panel" id="menu">
+  <h1>SKYWARD ISLES</h1>
+  <p>Take off from the island strip, thread all <b>12 golden rings</b> over the bay, the pine hills and the lighthouse, then bring her home to the runway. Gentle landings earn bonus points — the sea does not forgive.</p>
+  <button class="btn" id="startBtn">✈ &nbsp;TAKE OFF</button>
+  <div class="keys">
+    <span><b>Mouse</b> pitch &amp; turn</span><span><b>W</b>/<b>S</b> throttle</span><span><b>A</b>/<b>D</b> roll</span>
+    <span><b>Q</b>/<b>E</b> rudder</span><span><b>Space</b> brake</span><span><b>C</b> cockpit view</span><span><b>R</b> reset</span>
+  </div>
+</div>
+<div class="panel hidden" id="endPanel">
+  <h2 id="endTitle">Course complete!</h2>
+  <p id="endText"></p>
+  <button class="btn" id="againBtn">FLY AGAIN</button>
+</div>
+<div class="panel hidden" id="pausePanel">
+  <h2>Paused</h2><p>Press <b>P</b> to keep flying.</p>
+</div>
+
+<script>
+"use strict";
+/* Skyward Isles — an original little flight game. One file, WebGL, no assets, no network. */
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl', {antialias:true});
+if (!gl) document.body.innerHTML = '<p style="padding:40px">WebGL is not available in this browser.</p>';
+
+/* ---------- tiny math ---------- */
+const V3 = {
+  add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],
+  sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],
+  scale:(a,s)=>[a[0]*s,a[1]*s,a[2]*s],
+  dot:(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
+  cross:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
+  len:a=>Math.hypot(a[0],a[1],a[2]),
+  norm:a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l];}
+};
+function matIdentity(){return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];}
+function matMul(a,b){const o=new Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s;}return o;}
+function matPerspective(fov,asp,n,f){const t=1/Math.tan(fov/2);return [t/asp,0,0,0, 0,t,0,0, 0,0,(f+n)/(n-f),-1, 0,0,2*f*n/(n-f),0];}
+function matLookAt(eye,center,up){
+  const z=V3.norm(V3.sub(eye,center)), x=V3.norm(V3.cross(up,z)), y=V3.cross(z,x);
+  return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+          -V3.dot(x,eye),-V3.dot(y,eye),-V3.dot(z,eye),1];
+}
+function matTranslate(x,y,z){const m=matIdentity();m[12]=x;m[13]=y;m[14]=z;return m;}
+function matScale(x,y,z){const m=matIdentity();m[0]=x;m[5]=y;m[10]=z;return m;}
+function matRotX(a){const c=Math.cos(a),s=Math.sin(a);return [1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1];}
+function matRotY(a){const c=Math.cos(a),s=Math.sin(a);return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1];}
+function matRotZ(a){const c=Math.cos(a),s=Math.sin(a);return [c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1];}
+function xform(m,p){return [m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12], m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13], m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]];}
+function xformDir(m,p){return V3.norm([m[0]*p[0]+m[4]*p[1]+m[8]*p[2], m[1]*p[0]+m[5]*p[1]+m[9]*p[2], m[2]*p[0]+m[6]*p[1]+m[10]*p[2]]);}
+
+/* ---------- deterministic noise / terrain height ---------- */
+function hash2(x,y){let h=Math.sin(x*127.1+y*311.7)*43758.5453;return h-Math.floor(h);}
+function vnoise(x,y){
+  const xi=Math.floor(x), yi=Math.floor(y), xf=x-xi, yf=y-yi;
+  const u=xf*xf*(3-2*xf), v=yf*yf*(3-2*yf);
+  return hash2(xi,yi)*(1-u)*(1-v)+hash2(xi+1,yi)*u*(1-v)+hash2(xi,yi+1)*(1-u)*v+hash2(xi+1,yi+1)*u*v;
+}
+function fbm(x,y){let s=0,a=0.55,f=1;for(let i=0;i<5;i++){s+=a*vnoise(x*f,y*f);f*=2.13;a*=0.5;}return s;}
+const RUNWAY = {x:0, z:520, len:620, wid:46, h:14};   // strip runs north(-z)..south
+function terrainH(x,z){
+  const d = Math.hypot(x*0.92, z+150);
+  const island = Math.max(0, 1 - d/2350);
+  let h = Math.pow(island,1.6)*235 + fbm(x*0.0011+7, z*0.0011+3)*150*Math.pow(island,0.8) - 26;
+  h += Math.max(0, fbm(x*0.004+20, z*0.004)-0.62)*160*island;         // craggy ridges
+  const d2 = Math.hypot(x-1500, z+1250);                               // second islet, NE
+  h = Math.max(h, Math.pow(Math.max(0,1-d2/820),1.5)*150 + fbm(x*0.002,z*0.002)*60*(d2<820?1:0) - 22);
+  const d3 = Math.hypot(x+1550, z+900);                                // third islet, NW
+  h = Math.max(h, Math.pow(Math.max(0,1-d3/700),1.5)*110 + fbm(x*0.002+9,z*0.002)*45*(d3<700?1:0) - 22);
+  // flatten the airfield plateau
+  const fx = Math.max(0, 1-Math.abs(x-RUNWAY.x)/260), fz = Math.max(0, 1-Math.abs(z-RUNWAY.z)/520);
+  const flat = Math.min(1, fx*fz*2.2);
+  h = h*(1-flat) + RUNWAY.h*flat;
+  return h;
+}
+
+/* ---------- geometry builder (position, normal, colour) ---------- */
+class Geo {
+  constructor(){this.pos=[];this.nor=[];this.col=[];}
+  tri(a,b,c,color){
+    const n=V3.norm(V3.cross(V3.sub(b,a),V3.sub(c,a)));
+    for(const p of [a,b,c]){this.pos.push(p[0],p[1],p[2]);this.nor.push(n[0],n[1],n[2]);this.col.push(color[0],color[1],color[2]);}
+  }
+  quad(a,b,c,d,color){this.tri(a,b,c,color);this.tri(a,c,d,color);}
+  box(cx,cy,cz,sx,sy,sz,color,ry=0){
+    const m=matMul(matTranslate(cx,cy,cz),matRotY(ry));
+    const P=(x,y,z)=>xform(m,[x*sx/2,y*sy/2,z*sz/2]);
+    const c=Array.isArray(color[0])?color:[color,color,color,color,color,color];
+    this.quad(P(-1,-1,1),P(1,-1,1),P(1,1,1),P(-1,1,1),c[0]);
+    this.quad(P(1,-1,-1),P(-1,-1,-1),P(-1,1,-1),P(1,1,-1),c[1]);
+    this.quad(P(1,-1,1),P(1,-1,-1),P(1,1,-1),P(1,1,1),c[2]);
+    this.quad(P(-1,-1,-1),P(-1,-1,1),P(-1,1,1),P(-1,1,-1),c[3]);
+    this.quad(P(-1,1,1),P(1,1,1),P(1,1,-1),P(-1,1,-1),c[4]);
+    this.quad(P(-1,-1,-1),P(1,-1,-1),P(1,-1,1),P(-1,-1,1),c[5]);
+  }
+  cone(cx,cy,cz,r,h,color,seg=7){
+    const top=[cx,cy+h,cz];
+    for(let i=0;i<seg;i++){
+      const a1=i/seg*Math.PI*2, a2=(i+1)/seg*Math.PI*2;
+      this.tri([cx+Math.cos(a1)*r,cy,cz+Math.sin(a1)*r],[cx+Math.cos(a2)*r,cy,cz+Math.sin(a2)*r],top,color);
+    }
+  }
+  cyl(cx,cy,cz,r1,r2,h,color,seg=10){
+    for(let i=0;i<seg;i++){
+      const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2;
+      this.quad([cx+Math.cos(a1)*r1,cy,cz+Math.sin(a1)*r1],[cx+Math.cos(a2)*r1,cy,cz+Math.sin(a2)*r1],
+                [cx+Math.cos(a2)*r2,cy+h,cz+Math.sin(a2)*r2],[cx+Math.cos(a1)*r2,cy+h,cz+Math.sin(a1)*r2],color);
+    }
+  }
+  sphere(cx,cy,cz,rx,ry,rz,color,seg=10,rings=6){
+    for(let j=0;j<rings;j++){
+      const t1=j/rings*Math.PI, t2=(j+1)/rings*Math.PI;
+      for(let i=0;i<seg;i++){
+        const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2;
+        const P=(t,a)=>[cx+Math.sin(t)*Math.cos(a)*rx, cy+Math.cos(t)*ry, cz+Math.sin(t)*Math.sin(a)*rz];
+        this.quad(P(t2,a1),P(t2,a2),P(t1,a2),P(t1,a1),color);
+      }
+    }
+  }
+  build(){
+    const buf=(arr)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STATIC_DRAW);return b;};
+    return {pos:buf(this.pos),nor:buf(this.nor),col:buf(this.col),count:this.pos.length/3};
+  }
+}
+const C = {
+  sand:[0.93,0.83,0.58], grass:[0.36,0.62,0.30], meadow:[0.55,0.74,0.34], forest:[0.16,0.42,0.24],
+  rock:[0.52,0.50,0.48], snow:[0.96,0.97,1.0], trunk:[0.36,0.24,0.15], pine:[0.10,0.38,0.22],
+  pine2:[0.16,0.48,0.26], white:[0.97,0.97,0.96], red:[0.85,0.22,0.18], roof:[0.62,0.30,0.20],
+  wall:[0.94,0.88,0.76], wall2:[0.85,0.76,0.62], asphalt:[0.23,0.24,0.27], gold:[1.0,0.78,0.25]
+};
+function mix(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];}
+/* ---------- world geometry ---------- */
+function buildTerrain(){
+  const g=new Geo(), N=150, SIZE=6400, step=SIZE/N;
+  const colAt=(x,z,h)=>{
+    const slope=Math.abs(terrainH(x+14,z)-h)+Math.abs(terrainH(x,z+14)-h);
+    let c;
+    if(h<3) c=C.sand;
+    else if(h<55) c=mix(C.meadow,C.grass,fbm(x*0.01,z*0.01));
+    else if(h<150) c=mix(C.grass,C.forest,Math.min(1,(h-55)/95));
+    else if(h<260) c=mix(C.forest,C.rock,Math.min(1,(h-150)/110));
+    else c=mix(C.rock,C.snow,Math.min(1,(h-260)/90));
+    if(slope>16&&h>8) c=mix(c,C.rock,Math.min(0.85,(slope-16)/26));
+    const v=0.94+hash2(Math.round(x/37),Math.round(z/37))*0.12;
+    return [c[0]*v,c[1]*v,c[2]*v];
+  };
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+    const x=-SIZE/2+i*step, z=-SIZE/2+j*step;
+    const p=(dx,dz)=>[x+dx,terrainH(x+dx,z+dz),z+dz];
+    const a=p(0,0),b=p(step,0),c=p(step,step),d=p(0,step);
+    const h=(a[1]+b[1]+c[1]+d[1])/4;
+    if(h<-14) continue; // under deep water, skip
+    g.quad(a,d,c,b,colAt(x+step/2,z+step/2,h));
+  }
+  return g.build();
+}
+function buildWater(){
+  const g=new Geo(), S=9000;
+  g.quad([-S,0,-S],[-S,0,S],[S,0,S],[S,0,-S],[0.10,0.42,0.62]);
+  return g.build();
+}
+let seed=1234567;
+function rnd(){seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;}
+function buildProps(){
+  const g=new Geo();
+  // pine forest
+  let planted=0, guard=0;
+  while(planted<900&&guard++<9000){
+    const x=(rnd()*2-1)*2600, z=(rnd()*2-1)*2600-150, h=terrainH(x,z);
+    if(h<6||h>190) continue;
+    if(Math.abs(x)<180&&Math.abs(z-RUNWAY.z)<480) continue;
+    const s=0.8+rnd()*1.1;
+    g.cyl(x,h,z,0.5*s,0.35*s,3.2*s,C.trunk,5);
+    g.cone(x,h+2.4*s,z,3.4*s,7*s,rnd()<0.5?C.pine:C.pine2,7);
+    g.cone(x,h+6.2*s,z,2.4*s,5.4*s,C.pine2,7);
+    planted++;
+  }
+  // village by the bay, east of the strip
+  for(let i=0;i<26;i++){
+    const x=330+rnd()*420, z=180+rnd()*560, h=terrainH(x,z);
+    if(h<3) continue;
+    const w=16+rnd()*14, d=14+rnd()*12, ht=9+rnd()*8, ry=rnd()*0.8-0.4;
+    g.box(x,h+ht/2,z,w,ht,d,rnd()<0.5?C.wall:C.wall2,ry);
+    const m=matMul(matTranslate(x,h+ht,z),matRotY(ry));
+    const P=(px,py,pz)=>xform(m,[px,py,pz]);
+    g.quad(P(-w/2-2,0,-d/2-2),P(w/2+2,0,-d/2-2),P(0,7,0),P(0,7,0),C.roof);
+    g.quad(P(w/2+2,0,d/2+2),P(-w/2-2,0,d/2+2),P(0,7,0),P(0,7,0),C.roof);
+    g.tri(P(-w/2-2,0,d/2+2),P(-w/2-2,0,-d/2-2),P(0,7,0),C.roof);
+    g.tri(P(w/2+2,0,-d/2-2),P(w/2+2,0,d/2+2),P(0,7,0),C.roof);
+  }
+  // lighthouse on the NW point
+  {
+    const x=-980,z=-1180,h=Math.max(terrainH(x,z),4);
+    for(let i=0;i<5;i++) g.cyl(x,h+i*11,z,9-i*0.7,8.3-i*0.7,11,i%2?C.white:C.red,12);
+    g.cyl(x,h+55,z,7,7,8,[0.15,0.18,0.22],12);
+    g.cone(x,h+63,z,8.5,9,C.red,12);
+    g.sphere(x,h+59,z,4.4,4.4,4.4,[1.0,0.92,0.55],10,6);
+  }
+  // wind turbines on the ridge (blades added dynamically)
+  window.__turbines=[];
+  for(const [x,z] of [[-620,-420],[-430,-700],[-820,-180],[700,-980],[950,-760]]){
+    const h=terrainH(x,z);
+    g.cyl(x,h,z,2.6,1.7,64,C.white,8);
+    window.__turbines.push([x,h+64,z]);
+  }
+  // hangars + tower by the runway
+  for(const dz of [-160,40]){
+    const x=95,z=RUNWAY.z+dz,h=RUNWAY.h;
+    g.box(x,h+9,z,52,18,64,[0.55,0.62,0.68]);
+    g.box(x,h+20,z,56,5,68,[0.38,0.45,0.52]);
+    g.box(x-27,h+8,z,2,15,44,[0.16,0.20,0.26]);
+  }
+  g.box(-95,RUNWAY.h+16,RUNWAY.z-240,20,32,20,C.wall);
+  g.box(-95,RUNWAY.h+36,RUNWAY.z-240,26,9,26,[0.35,0.65,0.80]);
+  g.cone(-95,RUNWAY.h+40,RUNWAY.z-240,19,10,C.roof,4);
+  // boats in the bay
+  for(const [x,z,ry] of [[900,1050,0.6],[1250,760,-0.4],[-1150,420,1.2],[420,1500,0.2]]){
+    g.box(x,2.5,z,10,5,34,C.white,ry);
+    g.box(x,7,z,7,5,12,C.red,ry);
+    g.cyl(x,5,z,0.4,0.4,26,C.trunk,5);
+    const m=matMul(matTranslate(x,0,z),matRotY(ry));
+    g.tri(xform(m,[0,9,0]),xform(m,[0,29,0]),xform(m,[0,9,15]),[0.98,0.96,0.90]);
+  }
+  // rocks along the shore
+  for(let i=0;i<130;i++){
+    const a=rnd()*Math.PI*2, r=1750+rnd()*650;
+    const x=Math.cos(a)*r*1.05, z=Math.sin(a)*r-150, h=terrainH(x,z);
+    if(h<-6||h>16) continue;
+    const s=3+rnd()*9;
+    g.sphere(x,h+s*0.2,z,s,s*0.62,s*0.8,mix(C.rock,[0.4,0.42,0.45],rnd()),7,5);
+  }
+  return g.build();
+}
+function buildRunway(){
+  const g=new Geo(), {x,z,len,wid,h}=RUNWAY, y=h+0.35;
+  g.quad([x-wid/2,y,z-len/2],[x-wid/2,y,z+len/2],[x+wid/2,y,z+len/2],[x+wid/2,y,z-len/2],C.asphalt);
+  g.quad([x-wid/2-14,y-0.1,z-len/2-30],[x-wid/2-14,y-0.1,z+len/2+30],[x+wid/2+14,y-0.1,z+len/2+30],[x+wid/2+14,y-0.1,z-len/2-30],[0.45,0.58,0.36]);
+  for(let i=0;i<11;i++){ // centreline dashes
+    const zz=z-len/2+40+i*(len-80)/10;
+    g.quad([x-1.1,y+0.06,zz-13],[x-1.1,y+0.06,zz+13],[x+1.1,y+0.06,zz+13],[x+1.1,y+0.06,zz-13],C.white);
+  }
+  for(const sgn of [-1,1]){ // threshold piano keys
+    for(let i=-2;i<=2;i++){
+      const xx=x+i*8.4, zz=z+sgn*(len/2-26);
+      g.quad([xx-2.4,y+0.06,zz-17],[xx-2.4,y+0.06,zz+17],[xx+2.4,y+0.06,zz+17],[xx+2.4,y+0.06,zz-17],C.white);
+    }
+    g.quad([x-wid/2+2,y+0.06,z+sgn*len/2-3],[x-wid/2+2,y+0.06,z+sgn*len/2+3],[x+wid/2-2,y+0.06,z+sgn*len/2+3],[x+wid/2-2,y+0.06,z+sgn*len/2-3],C.white);
+  }
+  for(let i=0;i<=14;i++){ // edge lights
+    const zz=z-len/2+i*len/14;
+    for(const sgn of [-1,1]) g.sphere(x+sgn*(wid/2+3),y+0.8,zz,0.9,0.9,0.9,[1.0,0.85,0.4],6,4);
+  }
+  // windsock
+  g.cyl(x+52,h,z-60,0.35,0.35,17,C.white,6);
+  g.cone(x+58,h+14.6,z-60,2.2,11,[1.0,0.45,0.15],8);
+  return g.build();
+}
+function buildClouds(){
+  const g=new Geo();
+  for(let i=0;i<46;i++){
+    const x=(rnd()*2-1)*3400, z=(rnd()*2-1)*3400, y=430+rnd()*260, s=60+rnd()*130;
+    const n=4+Math.floor(rnd()*4);
+    for(let k=0;k<n;k++)
+      g.sphere(x+(rnd()*2-1)*s*0.9, y+(rnd()*2-1)*s*0.16, z+(rnd()*2-1)*s*0.55,
+               s*(0.55+rnd()*0.5), s*0.30, s*0.5, [1,1,1], 9, 6);
+  }
+  return g.build();
+}
+/* rings: a course around the island, ending back at the strip */
+const RINGS=[
+  [0,150,-260,0],[ -420,210,-760,0.6],[-980,260,-1180,1.2],[-1500,300,-700,1.8],
+  [-1350,340,150,2.4],[-700,300,780,3.0],[60,260,1250,3.6],[820,240,1080,4.1],
+  [1350,300,420,4.7],[1500,360,-500,5.2],[820,300,-1050,5.7],[260,190,-420,6.1]
+].map(([x,y,z,a])=>({x,y,z,heading:a,r:34,done:false}));
+function buildRing(ring,active){
+  const g=new Geo(), seg=26, tube=2.6;
+  const col=ring.done?[0.35,0.85,0.45]:(active?[1.0,0.72,0.18]:[1.0,0.85,0.45]);
+  const fwd=[Math.sin(ring.heading),0,-Math.cos(ring.heading)];
+  const right=[Math.cos(ring.heading),0,Math.sin(ring.heading)];
+  for(let i=0;i<seg;i++){
+    const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2;
+    const P=(a,dr,df)=>[
+      ring.x+right[0]*(Math.cos(a)*(ring.r+dr))+fwd[0]*df,
+      ring.y+Math.sin(a)*(ring.r+dr),
+      ring.z+right[2]*(Math.cos(a)*(ring.r+dr))+fwd[2]*df];
+    g.quad(P(a1,-tube,-tube),P(a2,-tube,-tube),P(a2,-tube,tube),P(a1,-tube,tube),col);
+    g.quad(P(a1,tube,tube),P(a2,tube,tube),P(a2,tube,-tube),P(a1,tube,-tube),col);
+    g.quad(P(a1,-tube,tube),P(a2,-tube,tube),P(a2,tube,tube),P(a1,tube,tube),col);
+    g.quad(P(a1,tube,-tube),P(a2,tube,-tube),P(a2,-tube,-tube),P(a1,-tube,-tube),col);
+  }
+  // little pennant flags on top
+  g.tri([ring.x,ring.y+ring.r+tube,ring.z],[ring.x+right[0]*16,ring.y+ring.r-4,ring.z+right[2]*16],
+        [ring.x,ring.y+ring.r-9,ring.z],[0.9,0.25,0.3]);
+  return g.build();
+}
+/* ---------- the aeroplane ---------- */
+function buildPlane(){
+  const g=new Geo();
+  const body=[0.96,0.95,0.93], stripe=[0.85,0.20,0.16], dark=[0.14,0.17,0.22], glass=[0.35,0.62,0.82];
+  // fuselage: tapered lathe along -z (nose at -z)
+  const prof=[[-4.6,0.28],[-4.1,0.62],[-3.0,0.85],[-1.2,0.95],[0.8,0.92],[2.6,0.68],[4.2,0.40],[5.2,0.16]];
+  const seg=12;
+  for(let j=0;j<prof.length-1;j++)for(let i=0;i<seg;i++){
+    const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2;
+    const P=(pr,a)=>[Math.cos(a)*pr[1],Math.sin(a)*pr[1]*0.94+0.1,pr[0]];
+    const midY=Math.sin((a1+a2)/2);
+    g.quad(P(prof[j],a1),P(prof[j],a2),P(prof[j+1],a2),P(prof[j+1],a1),
+           (midY>-0.25&&midY<0.28&&j>1&&j<6)?stripe:body);
+  }
+  // canopy
+  g.sphere(0,0.78,-0.9,0.72,0.62,1.55,glass,10,6);
+  // main wing (low wing, slight dihedral via two panels)
+  for(const s of [-1,1]){
+    const tip=[s*6.4,0.28,-1.15], rootF=[s*0.7,-0.25,-2.15], rootB=[s*0.7,-0.25,1.05], tipB=[s*6.4,0.28,0.95];
+    g.quad(rootF,tip,tipB,rootB,body);
+    g.quad(rootB,tipB,tip,rootF,[0.88,0.86,0.84]);
+    g.box(s*6.35,0.30,-0.1,0.5,0.34,2.1,stripe);           // wingtip
+    g.sphere(s*6.4,0.32,-0.6,0.20,0.20,0.20,s<0?[1,0.15,0.1]:[0.15,1,0.3],6,4); // nav lights
+  }
+  // tailplane + fin
+  for(const s of [-1,1]){
+    g.quad([s*0.25,0.32,4.35],[s*2.5,0.55,4.7],[s*2.5,0.55,5.45],[s*0.25,0.32,5.3],body);
+  }
+  g.quad([0,0.4,3.9],[0,2.15,4.85],[0,2.15,5.5],[0,0.4,5.35],stripe);
+  g.quad([0.09,0.4,3.9],[0.09,0.4,5.35],[0.09,2.15,5.5],[0.09,2.15,4.85],stripe);
+  // spinner + cowling intakes
+  g.cone(0,0.1,-5.35,0.34,0.0,dark,10);
+  g.sphere(0,0.1,-4.75,0.36,0.36,0.55,stripe,10,6);
+  g.box(-0.55,-0.28,-4.15,0.5,0.42,0.7,dark); g.box(0.55,-0.28,-4.15,0.5,0.42,0.7,dark);
+  // landing gear
+  for(const s of [-1,1]){
+    g.cyl(s*1.35,-1.55,-0.7,0.13,0.13,1.25,[0.6,0.62,0.66],6);
+    g.sphere(s*1.35,-1.72,-0.7,0.30,0.46,0.46,dark,8,6);
+    g.box(s*1.35,-1.15,-0.7,0.34,0.75,1.5,body);
+  }
+  g.cyl(0,-1.35,-3.5,0.11,0.11,1.0,[0.6,0.62,0.66],6);
+  g.sphere(0,-1.5,-3.5,0.24,0.36,0.36,dark,8,6);
+  return g.build();
+}
+function buildProp(){
+  const g=new Geo();
+  for(const s of [-1,1]) g.box(0,s*1.0,0,0.34,2.0,0.09,[0.12,0.12,0.14]);
+  for(const s of [-1,1]) g.box(0,s*1.85,0,0.36,0.34,0.10,[1.0,0.8,0.25]);
+  return g.build();
+}
+function buildTurbineBlades(){
+  const g=new Geo();
+  for(let i=0;i<3;i++){
+    const a=i/3*Math.PI*2, dx=Math.cos(a), dy=Math.sin(a);
+    g.quad([-dy*1.1,dx*1.1,0],[dy*1.1,-dx*1.1,0],[dx*27-dy*0.35,dy*27+dx*0.35,1.6],[dx*27+dy*0.35,dy*27-dx*0.35,1.6],C.white);
+  }
+  g.sphere(0,0,0,2.2,2.2,2.2,C.white,8,6);
+  return g.build();
+}
+/* ---------- shaders ---------- */
+const VS=`attribute vec3 p;attribute vec3 n;attribute vec3 c;
+uniform mat4 mvp;uniform mat4 model;
+varying vec3 vc;varying vec3 vn;varying float vz;
+void main(){vec4 wp=model*vec4(p,1.0);gl_Position=mvp*vec4(p,1.0);vc=c;vn=normalize(mat3(model[0].xyz,model[1].xyz,model[2].xyz)*n);vz=wp.y;}`;
+const FS=`precision mediump float;
+varying vec3 vc;varying vec3 vn;varying float vz;
+uniform vec3 sunDir;uniform vec3 fogColor;uniform float fogDensity;uniform float alpha;uniform float emissive;
+void main(){
+  vec3 n=normalize(vn);
+  float dif=max(dot(n,sunDir),0.0);
+  float hemi=0.55+0.45*n.y;
+  vec3 col=vc*(0.52*hemi+0.78*dif)+vc*emissive;
+  float d=gl_FragCoord.z/gl_FragCoord.w;
+  float f=1.0-exp(-fogDensity*fogDensity*d*d);
+  col=mix(col,fogColor,clamp(f,0.0,1.0));
+  gl_FragColor=vec4(col,alpha);
+}`;
+const SKYVS=`attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0.999,1.0);}`;
+const SKYFS=`precision mediump float;varying vec2 v;
+uniform vec3 camFwd;uniform vec3 camRight;uniform vec3 camUp;uniform vec3 sunDir;uniform float aspect;
+void main(){
+  vec3 dir=normalize(camFwd+v.x*aspect*0.85*camRight+v.y*0.85*camUp);
+  float t=clamp(dir.y*1.6+0.22,0.0,1.0);
+  vec3 col=mix(vec3(0.98,0.85,0.66),vec3(0.36,0.62,0.90),pow(t,0.75));
+  col=mix(col,vec3(0.16,0.38,0.72),smoothstep(0.45,1.0,dir.y)*0.75);
+  float s=max(dot(dir,sunDir),0.0);
+  col+=vec3(1.0,0.82,0.5)*pow(s,220.0)*1.6+vec3(1.0,0.75,0.45)*pow(s,7.0)*0.28;
+  gl_FragColor=vec4(col,1.0);
+}`;
+function program(vs,fs){
+  const sh=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(s));return s;};
+  const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));
+  gl.linkProgram(pr);return pr;
+}
+const prog=program(VS,FS), skyProg=program(SKYVS,SKYFS);
+const U={};for(const n of ['mvp','model','sunDir','fogColor','fogDensity','alpha','emissive'])U[n]=gl.getUniformLocation(prog,n);
+const SU={};for(const n of ['camFwd','camRight','camUp','sunDir','aspect'])SU[n]=gl.getUniformLocation(skyProg,n);
+const quadBuf=gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER,quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+const SUN=V3.norm([-0.55,0.62,-0.45]);
+function drawGeo(geo,model,viewProj,opts={}){
+  gl.useProgram(prog);
+  const mvp=matMul(viewProj,model);
+  gl.uniformMatrix4fv(U.mvp,false,mvp);
+  gl.uniformMatrix4fv(U.model,false,model);
+  gl.uniform3fv(U.sunDir,SUN);
+  gl.uniform3fv(U.fogColor,[0.78,0.86,0.94]);
+  gl.uniform1f(U.fogDensity,opts.fog??0.00016);
+  gl.uniform1f(U.alpha,opts.alpha??1);
+  gl.uniform1f(U.emissive,opts.emissive??0);
+  const bind=(name,buf)=>{const loc=gl.getAttribLocation(prog,name);gl.enableVertexAttribArray(loc);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,0,0);};
+  bind('p',geo.pos);bind('n',geo.nor);bind('c',geo.col);
+  gl.drawArrays(gl.TRIANGLES,0,geo.count);
+}
+const terrainGeo=buildTerrain(), waterGeo=buildWater(), propsGeo=buildProps(),
+      runwayGeo=buildRunway(), cloudsGeo=buildClouds(), planeGeo=buildPlane(),
+      propGeo=buildProp(), bladesGeo=buildTurbineBlades();
+let ringGeos=RINGS.map((r,i)=>buildRing(r,i===0));
+function refreshRings(){ringGeos=RINGS.map((r,i)=>buildRing(r,i===state.ringIdx));}
+
+/* ---------- flight state ---------- */
+const state={};
+function resetFlight(){
+  state.pos=[RUNWAY.x,RUNWAY.h+2.1,RUNWAY.z+RUNWAY.len/2-70];
+  state.vel=[0,0,0]; state.yaw=0; state.pitch=0; state.roll=0;
+  state.throttle=0; state.speed=0; state.onGround=true; state.crashed=false;
+  state.ringIdx=0; state.score=0; state.time=0; state.started=false; state.finished=false;
+  state.propAngle=0; state.g=1; state.msgT=0;
+  for(const r of RINGS)r.done=false;
+  refreshRings();
+}
+resetFlight();
+let mode='menu';           // menu | fly | end
+let paused=false, cockpit=false;
+const keys={};
+let mouseX=0, mouseY=0, mouseSeen=false;
+addEventListener('keydown',e=>{
+  keys[e.code]=true;
+  if(e.code==='KeyC'&&mode==='fly'){cockpit=!cockpit;document.getElementById('cockpitFrame').style.display=cockpit?'block':'none';}
+  if(e.code==='KeyR'&&mode!=='menu'){resetFlight();mode='fly';hidePanels();}
+  if(e.code==='KeyP'&&mode==='fly'){paused=!paused;document.getElementById('pausePanel').classList.toggle('hidden',!paused);}
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+});
+addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('mousemove',e=>{mouseX=(e.clientX/innerWidth)*2-1;mouseY=(e.clientY/innerHeight)*2-1;mouseSeen=true;});
+canvas.addEventListener('touchmove',e=>{const t=e.touches[0];mouseX=(t.clientX/innerWidth)*2-1;mouseY=(t.clientY/innerHeight)*2-1;mouseSeen=true;e.preventDefault();},{passive:false});
+
+/* ---------- sound (synthesised, no assets) ---------- */
+let audio=null;
+function ensureAudio(){
+  if(audio)return;
+  try{
+    const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    const osc=ctx.createOscillator();osc.type='sawtooth';osc.frequency.value=55;
+    const osc2=ctx.createOscillator();osc2.type='square';osc2.frequency.value=27;
+    const filt=ctx.createBiquadFilter();filt.type='lowpass';filt.frequency.value=420;
+    const gain=ctx.createGain();gain.gain.value=0.0;
+    osc.connect(filt);osc2.connect(filt);filt.connect(gain);gain.connect(ctx.destination);
+    osc.start();osc2.start();
+    audio={ctx,osc,osc2,gain,filt};
+  }catch(e){audio=null;}
+}
+function chime(freq=880){
+  if(!audio)return;
+  const {ctx}=audio,o=ctx.createOscillator(),g=ctx.createGain();
+  o.type='sine';o.frequency.value=freq;
+  g.gain.setValueAtTime(0.16,ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.55);
+  o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+0.6);
+}
+function showMsg(text){
+  const el=document.getElementById('msg');el.textContent=text;el.style.opacity=1;state.msgT=2.2;
+}
+function hidePanels(){document.body.classList.remove('menuMode');
+  for(const id of ['menu','endPanel','pausePanel'])document.getElementById(id).classList.add('hidden');
+}
+function startGame(){
+  ensureAudio();if(audio&&audio.ctx.state==='suspended')audio.ctx.resume();
+  resetFlight();mode='fly';paused=false;hidePanels();
+  showMsg('Full throttle — W to spool up!');
+}
+document.getElementById('startBtn').addEventListener('click',startGame);
+document.getElementById('againBtn').addEventListener('click',startGame);
+
+/* ---------- simulation ---------- */
+function planeBasis(){
+  const cy=Math.cos(state.yaw),sy=Math.sin(state.yaw),cp=Math.cos(state.pitch),sp=Math.sin(state.pitch);
+  const fwd=[-sy*cp,sp,-cy*cp];
+  const right0=[cy,0,-sy];
+  const up0=V3.cross(right0,fwd);
+  const cr=Math.cos(state.roll),sr=Math.sin(state.roll);
+  const right=V3.add(V3.scale(right0,cr),V3.scale(up0,sr));
+  const up=V3.add(V3.scale(up0,cr),V3.scale(right0,-sr));
+  return {fwd,right,up};
+}
+function step(dt){
+  if(mode!=='fly'||paused)return;
+  const s=state;
+  if(keys.KeyW||keys.ShiftLeft)s.throttle=Math.min(1,s.throttle+dt*0.55);
+  if(keys.KeyS||keys.ControlLeft)s.throttle=Math.max(0,s.throttle-dt*0.7);
+  const {fwd,right,up}=planeBasis();
+  const speed=s.speed;
+  const authority=Math.min(1,Math.max(0.12,speed/38));
+  let pitchIn=0,rollIn=0;
+  if(mouseSeen){pitchIn=-mouseY*1.15;rollIn=mouseX*1.5;}
+  if(keys.ArrowUp)pitchIn-=1; if(keys.ArrowDown)pitchIn+=1;
+  if(keys.ArrowLeft||keys.KeyA)rollIn-=1; if(keys.ArrowRight||keys.KeyD)rollIn+=1;
+  if(!s.onGround){
+    s.pitch+=pitchIn*dt*0.85*authority;
+    s.roll+=rollIn*dt*2.1*authority;
+    s.roll*=Math.pow(0.55,dt);                       // gentle self-levelling
+    s.yaw-=Math.sin(s.roll)*dt*0.62*authority;       // banked turn
+    if(keys.KeyQ)s.yaw+=dt*0.35; if(keys.KeyE)s.yaw-=dt*0.35;
+  }else{
+    s.roll*=Math.pow(0.001,dt);
+    if(speed>6){ if(keys.KeyQ||keys.KeyA)s.yaw+=dt*0.4; if(keys.KeyE||keys.KeyD)s.yaw-=dt*0.4; }
+    s.pitch*=Math.pow(0.001,dt);
+    if(speed>34&&pitchIn>0.25){s.onGround=false;s.pitch=0.16;showMsg('Airborne! Follow the golden rings');}
+  }
+  s.pitch=Math.max(-1.15,Math.min(1.05,s.pitch));
+  s.roll=Math.max(-2.4,Math.min(2.4,s.roll));
+  // thrust, drag, gravity along flight path
+  const thrust=s.throttle*15.5;
+  const drag=0.0038*speed*speed+(keys.Space?0.02*speed:0);
+  const gravAlong=-9.81*Math.sin(s.pitch);
+  let accel=thrust-drag+gravAlong;
+  if(s.onGround)accel-=keys.Space?7:1.1;
+  s.speed=Math.max(0,speed+accel*dt);
+  const stall=s.speed<24&&!s.onGround;
+  document.getElementById('stall').style.display=stall?'block':'none';
+  if(stall)s.pitch-=dt*0.55;
+  const b=planeBasis();
+  const sink=stall?(24-s.speed)*0.55:0;
+  s.vel=V3.add(V3.scale(b.fwd,s.speed),[0,-sink,0]);
+  s.pos=V3.add(s.pos,V3.scale(s.vel,dt));
+  s.g=1+Math.abs(Math.sin(s.roll))*Math.min(2.2,s.speed/40)+(pitchIn>0?pitchIn*0.7:0);
+  s.propAngle+=dt*(6+s.throttle*130);
+  if(s.started&&!s.finished)s.time+=dt;
+  if(s.msgT>0){s.msgT-=dt;if(s.msgT<=0)document.getElementById('msg').style.opacity=0;}
+  // ground / water contact
+  const groundY=Math.max(terrainH(s.pos[0],s.pos[2]),0);
+  const gearY=groundY+2.0;
+  if(s.pos[1]<=gearY){
+    const onRunway=Math.abs(s.pos[0]-RUNWAY.x)<RUNWAY.wid/2+6&&Math.abs(s.pos[2]-RUNWAY.z)<RUNWAY.len/2;
+    const vs=s.vel[1];
+    if(!s.onGround){
+      if(onRunway&&vs>-7&&Math.abs(s.roll)<0.35&&s.speed<62){
+        s.onGround=true;s.pitch=0;
+        const bonus=s.ringIdx>=RINGS.length?500:150;
+        s.score+=bonus;showMsg('Touchdown! +'+bonus);chime(660);
+        if(s.ringIdx>=RINGS.length&&!s.finished)finishCourse();
+      }else if(groundY<=0.2){
+        crash('You ditched in the bay.');
+      }else if(vs<-9||Math.abs(s.roll)>0.6){
+        crash('That arrival was too hard for the little plane.');
+      }else{
+        s.onGround=true;s.pitch=0;s.speed*=0.72;showMsg('Rough field landing — take off again!');
+      }
+    }
+    if(s.onGround){s.pos[1]=gearY;if(s.speed<0.4)s.speed=0;}
+  }else if(s.pos[1]>gearY+1.2){
+    s.onGround=false;
+  }
+  if(!s.onGround)s.started=true;
+  // rings
+  if(s.ringIdx<RINGS.length){
+    const r=RINGS[s.ringIdx];
+    const d=V3.sub(s.pos,[r.x,r.y,r.z]);
+    const fwdR=[Math.sin(r.heading),0,-Math.cos(r.heading)];
+    const along=V3.dot(d,fwdR);
+    const radial=Math.hypot(d[0]-fwdR[0]*along,d[1],d[2]-fwdR[2]*along);
+    if(Math.abs(along)<14&&radial<r.r){
+      r.done=true;s.ringIdx++;s.score+=250;refreshRings();
+      chime(880+s.ringIdx*40);
+      showMsg(s.ringIdx>=RINGS.length?'All rings! Land on the runway to finish':'Ring '+s.ringIdx+' / 12  +250');
+    }
+  }
+  // keep inside the world
+  const rr=Math.hypot(s.pos[0],s.pos[2]);
+  if(rr>4200){s.pos[0]*=4200/rr;s.pos[2]*=4200/rr;showMsg('Turn back — open sea that way');}
+  s.pos[1]=Math.min(s.pos[1],1500);
+  if(audio){
+    audio.osc.frequency.value=42+s.throttle*72+s.speed*0.25;
+    audio.osc2.frequency.value=21+s.throttle*36;
+    audio.filt.frequency.value=320+s.throttle*900;
+    audio.gain.gain.value=mode==='fly'?0.028+s.throttle*0.05:0;
+  }
+}
+function crash(why){
+  state.crashed=true;mode='end';
+  document.getElementById('endTitle').textContent='💥 Down she goes';
+  document.getElementById('endText').textContent=why+' Rings threaded: '+state.ringIdx+'/12 · Score '+state.score+'. The islanders will fish you out — try again.';
+  document.getElementById('endPanel').classList.remove('hidden');
+  if(audio)audio.gain.gain.value=0;
+}
+function finishCourse(){
+  state.finished=true;
+  const t=state.time, mm=Math.floor(t/60), ss=(t%60).toFixed(1);
+  const timeBonus=Math.max(0,Math.round(1800-t*4));
+  state.score+=timeBonus;
+  document.getElementById('endTitle').textContent='🏆 Course complete!';
+  document.getElementById('endText').textContent='All 12 rings and a safe landing in '+mm+':'+String(ss).padStart(4,'0')+
+    '. Time bonus +'+timeBonus+' · Final score '+state.score+'.';
+  document.getElementById('endPanel').classList.remove('hidden');
+  mode='end';chime(1046);setTimeout(()=>chime(1318),180);
+}
+
+/* ---------- HUD ---------- */
+const $=id=>document.getElementById(id);
+function fmtTime(t){const m=Math.floor(t/60),s=t%60;return m+':'+s.toFixed(1).padStart(4,'0');}
+function updateHUD(){
+  const s=state;
+  $('spd').textContent=Math.round(s.speed*1.94);
+  $('alt').textContent=Math.max(0,Math.round(s.pos[1]*3.28)).toLocaleString('en-US');
+  $('vs').textContent=Math.round(s.vel[1]*196.85/10)*10;
+  $('thr').textContent=Math.round(s.throttle*100);
+  $('throttleFill').style.width=(s.throttle*100)+'%';
+  $('gforce').textContent=s.g.toFixed(1);
+  $('rings').textContent=s.ringIdx;
+  $('time').textContent=fmtTime(s.time);
+  $('score').textContent=s.score;
+  let hdg=Math.round((-s.yaw*180/Math.PI)%360);if(hdg<0)hdg+=360;
+  const card=['N','NE','E','SE','S','SW','W','NW'][Math.round(hdg/45)%8];
+  let tape='';
+  for(let d=-40;d<=40;d+=10){
+    let v=(hdg+d+360)%360;
+    tape+=(d===0?'<b>'+String(v).padStart(3,'0')+' '+card+'</b>':String(v).padStart(3,'0'))+'&nbsp;&nbsp;';
+  }
+  $('headingTape').innerHTML=tape;
+  if(s.ringIdx<RINGS.length){
+    const r=RINGS[s.ringIdx];
+    const d=Math.round(V3.len(V3.sub(s.pos,[r.x,r.y,r.z])));
+    const bearing=Math.atan2(-(r.x-s.pos[0]),-(r.z-s.pos[2]));
+    let rel=(bearing-s.yaw)*180/Math.PI;rel=((rel+540)%360)-180;
+    const arrow=Math.abs(rel)<18?'⬆':(rel>0?'⬅':'➡');
+    $('ringArrow').textContent=arrow+' ring '+(s.ringIdx+1)+' · '+d+' m';
+  }else $('ringArrow').textContent='🛬 land on the runway';
+  drawAttitude();drawMinimap();
+}
+function drawAttitude(){
+  const cv=$('attitude'),ctx=cv.getContext('2d'),W=cv.width,cx=W/2,cy=W/2;
+  ctx.clearRect(0,0,W,W);
+  ctx.save();ctx.beginPath();ctx.arc(cx,cy,cx-3,0,7);ctx.clip();
+  ctx.translate(cx,cy);ctx.rotate(state.roll);
+  const off=state.pitch*130;
+  ctx.fillStyle='#3d7dc4';ctx.fillRect(-cx,-cy+off,W,cy-off+ (cy));
+  ctx.fillStyle='#7a5a34';ctx.fillRect(-cx,off,W,cy);
+  ctx.fillStyle='#fff';ctx.fillRect(-cx,off-2,W,4);
+  ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=3;
+  for(const d of [-30,-15,15,30]){const y=off-d*2.2,w=d%30===0?34:20;ctx.beginPath();ctx.moveTo(-w,y);ctx.lineTo(w,y);ctx.stroke();}
+  ctx.restore();
+  ctx.strokeStyle='#ffd76a';ctx.lineWidth=6;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(cx-52,cy);ctx.lineTo(cx-16,cy);ctx.lineTo(cx,cy+13);ctx.lineTo(cx+16,cy);ctx.lineTo(cx+52,cy);ctx.stroke();
+  ctx.fillStyle='#ffd76a';ctx.beginPath();ctx.arc(cx,cy,5,0,7);ctx.fill();
+}
+function drawMinimap(){
+  const cv=$('minimap'),ctx=cv.getContext('2d'),W=cv.width,cx=W/2,cy=W/2,scale=W/2/3000;
+  ctx.clearRect(0,0,W,W);
+  ctx.save();ctx.beginPath();ctx.arc(cx,cy,cx-3,0,7);ctx.clip();
+  ctx.fillStyle='#155a86';ctx.fillRect(0,0,W,W);
+  // island blobs (same shapes as the heightfield, roughly)
+  ctx.fillStyle='#4d8a3f';
+  const blob=(x,z,r)=>{ctx.beginPath();ctx.ellipse(cx+x*scale,cy+z*scale,r*scale,r*0.92*scale,0,0,7);ctx.fill();};
+  blob(0,-150,2050);blob(1500,-1250,720);blob(-1550,-900,620);
+  ctx.fillStyle='#6fae52';blob(-250,-350,1050);
+  ctx.fillStyle='#e8e8e8';
+  ctx.fillRect(cx+RUNWAY.x*scale-3,cy+(RUNWAY.z-RUNWAY.len/2)*scale,6,RUNWAY.len*scale);
+  RINGS.forEach((r,i)=>{
+    ctx.fillStyle=r.done?'#57d977':(i===state.ringIdx?'#ffd76a':'rgba(255,215,106,.45)');
+    ctx.beginPath();ctx.arc(cx+r.x*scale,cy+r.z*scale,i===state.ringIdx?9:6,0,7);ctx.fill();
+  });
+  // plane arrow
+  ctx.translate(cx+state.pos[0]*scale,cy+state.pos[2]*scale);
+  ctx.rotate(-state.yaw);
+  ctx.fillStyle='#fff';ctx.strokeStyle='#c0392b';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(0,-13);ctx.lineTo(9,10);ctx.lineTo(0,5);ctx.lineTo(-9,10);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle='#fff';ctx.font='bold 20px sans-serif';ctx.textAlign='center';ctx.fillText('N',cx,26);
+}
+/* cockpit dials (decorative SVG gauges) */
+(function(){
+  const g=document.getElementById('cockpitDials');let html='';
+  const dial=(cx,cy,label)=>{let s='<circle cx="'+cx+'" cy="'+cy+'" r="42" fill="#101c2a" stroke="#7fa8c9" stroke-width="3"/>';
+    for(let i=0;i<10;i++){const a=i/10*Math.PI*1.5+Math.PI*0.75;
+      s+='<line x1="'+(cx+Math.cos(a)*32)+'" y1="'+(cy+Math.sin(a)*32)+'" x2="'+(cx+Math.cos(a)*38)+'" y2="'+(cy+Math.sin(a)*38)+'" stroke="#cfe7ff" stroke-width="2.5"/>';}
+    s+='<text x="'+cx+'" y="'+(cy+30)+'" fill="#9fc6e8" font-size="11" text-anchor="middle">'+label+'</text>';return s;};
+  html+=dial(520,652,'SPEED')+dial(640,652,'ALT')+dial(760,652,'RPM');
+  html+='<circle cx="640" cy="652" r="5" fill="#ffd76a"/>';
+  g.innerHTML=html;
+})();
+/* ---------- rendering ---------- */
+function resize(){
+  const dpr=Math.min(devicePixelRatio||1,2);
+  canvas.width=Math.floor(innerWidth*dpr);canvas.height=Math.floor(innerHeight*dpr);
+  gl.viewport(0,0,canvas.width,canvas.height);
+}
+addEventListener('resize',resize);resize();
+let camPos=[0,60,900], camInit=false;
+function render(now){
+  const s=state, t=now/1000;
+  const b=planeBasis();
+  let eye,look,up;
+  if(mode==='menu'){
+    const a=t*0.07;
+    eye=[Math.sin(a)*760,300+Math.sin(t*0.13)*40,RUNWAY.z+Math.cos(a)*760];
+    look=[0,90,-200];up=[0,1,0];
+  }else if(cockpit){
+    eye=V3.add(s.pos,V3.add(V3.scale(b.up,1.55),V3.scale(b.fwd,0.4)));
+    look=V3.add(eye,b.fwd);up=b.up;
+  }else{
+    const back=V3.add(s.pos,V3.add(V3.scale(b.fwd,-30),V3.scale(b.up,9.5)));
+    if(!camInit){camPos=back;camInit=true;}
+    camPos=V3.add(camPos,V3.scale(V3.sub(back,camPos),0.16));
+    eye=camPos;look=V3.add(s.pos,V3.scale(b.fwd,60));up=V3.norm(V3.add([0,1,0],V3.scale(b.up,0.55)));
+  }
+  const asp=canvas.width/canvas.height;
+  const proj=matPerspective(1.12,asp,0.5,14000);
+  const view=matLookAt(eye,look,up);
+  const vp=matMul(proj,view);
+  gl.clearColor(0.62,0.78,0.92,1);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  // sky
+  gl.depthMask(false);
+  gl.useProgram(skyProg);
+  const fwd=V3.norm(V3.sub(look,eye)), right=V3.norm(V3.cross(fwd,up)), up2=V3.cross(right,fwd);
+  gl.uniform3fv(SU.camFwd,fwd);gl.uniform3fv(SU.camRight,right);gl.uniform3fv(SU.camUp,up2);
+  gl.uniform3fv(SU.sunDir,SUN);gl.uniform1f(SU.aspect,asp);
+  const loc=gl.getAttribLocation(skyProg,'p');
+  gl.enableVertexAttribArray(loc);gl.bindBuffer(gl.ARRAY_BUFFER,quadBuf);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  gl.depthMask(true);
+  const I=matIdentity();
+  drawGeo(waterGeo,I,vp,{fog:0.00010});
+  drawGeo(terrainGeo,I,vp);
+  drawGeo(runwayGeo,I,vp);
+  drawGeo(propsGeo,I,vp,{emissive:0.10});
+  // turbine blades
+  for(const [x,y,z] of window.__turbines){
+    const m=matMul(matTranslate(x,y,z+3),matRotZ(t*1.4+x));
+    drawGeo(bladesGeo,m,vp);
+  }
+  // rings (pulse the active one)
+  RINGS.forEach((r,i)=>{
+    const pulse=i===s.ringIdx?1+Math.sin(t*4)*0.035:1;
+    const m=matMul(matTranslate(r.x,r.y,r.z),matMul(matScale(pulse,pulse,pulse),matTranslate(-r.x,-r.y,-r.z)));
+    drawGeo(ringGeos[i],m,vp,{emissive:i===s.ringIdx?0.55:0.25});
+  });
+  // clouds, drifting slowly
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+  drawGeo(cloudsGeo,matTranslate(Math.sin(t*0.004)*180,0,Math.cos(t*0.003)*120),vp,{alpha:0.85,fog:0.00005,emissive:0.72});
+  gl.depthMask(true);gl.disable(gl.BLEND);
+  // the plane (hidden in cockpit view except nose handled by frame)
+  if(mode!=='menu'){
+    const rot=matMul(matRotY(s.yaw),matMul(matRotX(-s.pitch),matRotZ(-s.roll)));
+    const model=matMul(matTranslate(s.pos[0],s.pos[1],s.pos[2]),rot);
+    if(!cockpit){
+      drawGeo(planeGeo,model,vp,{emissive:0.16});
+      const propM=matMul(model,matMul(matTranslate(0,0.1,-4.85),matRotZ(s.propAngle)));
+      drawGeo(propGeo,propM,vp,{alpha:0.9});
+    }else{
+      const noseM=matMul(matTranslate(s.pos[0],s.pos[1]-0.4,s.pos[2]),rot);
+      drawGeo(planeGeo,noseM,vp);
+    }
+  }else{
+    // parked plane on the strip for the menu backdrop
+    const model=matMul(matTranslate(RUNWAY.x,RUNWAY.h+2.1,RUNWAY.z+180),matRotY(0.5));
+    drawGeo(planeGeo,model,vp,{emissive:0.16});
+  }
+  updateHUD();
+}
+let lastT=performance.now();
+function frame(now){
+  const dt=Math.min(0.05,(now-lastT)/1000);lastT=now;
+  step(dt);
+  render(now);
+  requestAnimationFrame(frame);
+}
+/* ---------- screenshot presets (?shot=menu|chase|cockpit|rings) ---------- */
+const shot=new URLSearchParams(location.search).get('shot');
+if(shot){
+  const s=state;
+  const place=(pos,yaw,pitch,roll,speed,thr,ringIdx)=>{
+    mode='fly';hidePanels();s.pos=pos;s.yaw=yaw;s.pitch=pitch;s.roll=roll;
+    s.speed=speed;s.throttle=thr;s.onGround=false;s.started=true;s.time=83.4;s.score=ringIdx*250;
+    s.ringIdx=ringIdx;RINGS.forEach((r,i)=>r.done=i<ringIdx);refreshRings();
+    camInit=false;
+    const b=planeBasis();
+    camPos=V3.add(s.pos,V3.add(V3.scale(b.fwd,-30),V3.scale(b.up,9.5)));
+  };
+  if(shot==='chase')place([980,275,720],0.78,0.0,-0.36,58,0.85,7);
+  else if(shot==='rings')place([-640,300,-820],0.95,0.0,0.28,60,0.88,2);
+  else if(shot==='cockpit'){
+    place([430,235,1050],0.38,-0.02,0.08,55,0.8,6);
+    cockpit=true;document.getElementById('cockpitFrame').style.display='block';
+  }
+  else if(shot==='menu'){mode='menu';}
+  // freeze the sim for a clean still, but keep rendering
+  const frozenStep=step;
+  step=function(){};
+}
+requestAnimationFrame(frame);
+</script>
+</script>
+</body>
+</html>
