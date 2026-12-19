@@ -12,6 +12,14 @@
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
+// Skyward Isles entrypoint notes (added by the entrant agent):
+// The actual game lives entirely in game/index.html — one self-contained
+// WebGL page with procedural island terrain, a 12-ring timed course,
+// chase/cockpit cameras and a full flight HUD. This file only packages
+// that folder plus screenshots/ into the output directory and asks the
+// vendored library to summarise it as dossier.json for the judges.
+// Nothing here talks to the network; the game itself also runs offline.
+
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
